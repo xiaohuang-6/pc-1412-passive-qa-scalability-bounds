@@ -67,13 +67,19 @@ def main() -> None:
             "arb_mp_diff": diff,
         }
 
-    # Exact inversion of AMH19 Eqs. (6)-(7) vs printed Eq. (8)
-    # Exact: p_1GS = [1 - p(z)]^{N_ES}, p_S = 1 - [1 - p_1GS]^{N_GS}
-    # => p_1GS = 1 - (1 - p_S)^{1/N_GS}
-    # => p(z) = 1 - (p_1GS)^{1/N_ES}
-    # => leading asymptotic (p(z) ~ e^{-z^2/2}): z^2_asym = 2 [ln N_ES - ln(-ln(1 - (1-p_S)^{1/N_GS}))]
-    # Printed AMH19 Eq. (8): z^2_printed = 2 [ln N_ES - ln(1 - p_S) / N_GS]
+    # AMH19 Eq. (8) small-failure-rate validity audit vs exact Eqs. (6)-(7) inversion
+    # Define single-GS failure probability x = 1 - p_1GS = (1 - p_S)^{1/N_GS}.
+    # Exact inversion (under independence): p(z) = 1 - (1 - x)^{1/N_ES}.
+    # Leading exponential-tail asymptotic (dropping 1/(sqrt(2*pi)*z) prefactor):
+    #   z^2_asym = 2 [ln N_ES - ln(-ln(1 - x))].
+    # Printed AMH19 Eq. (8):
+    #   z^2_eq8 = 2 [ln N_ES - ln(1 - p_S) / N_GS] = 2 [ln N_ES - ln x].
+    # Small-x Taylor identity: z^2_eq8 - z^2_asym = 2 ln(-ln(1-x)/x) = x + (5/12) x^2 + (1/4) x^3 + O(x^4).
+    x_s = sp.Symbol("x", positive=True, real=True)
+    eq8_taylor = sp.series(2 * sp.log(-sp.log(1 - x_s) / x_s), x_s, 0, 4).removeO()
+    assert sp.simplify(eq8_taylor - (x_s + sp.Rational(5, 12) * x_s**2 + sp.Rational(1, 4) * x_s**3)) == 0
     amh19_eq8_cases = [
+        {"p_S": 0.999, "N_GS": 1, "N_ES": 1000},
         {"p_S": 0.99, "N_GS": 1, "N_ES": 100},
         {"p_S": 0.50, "N_GS": 1, "N_ES": 100},
         {"p_S": 0.01, "N_GS": 1, "N_ES": 100},
@@ -85,22 +91,28 @@ def main() -> None:
         pS = mp.mpf(str(cs["p_S"]))
         nGS = mp.mpf(cs["N_GS"])
         nES = mp.mpf(cs["N_ES"])
-        p1 = 1 - (1 - pS) ** (1 / nGS)
+        x_fail = (1 - pS) ** (1 / nGS)
+        p1 = 1 - x_fail
         p_req = 1 - p1 ** (1 / nES)
-        # Exact normal quantile z via root-finding on 0.5 * erfc(z/sqrt(2)) = p_req
         z_ex = mp.findroot(lambda z: mp.erfc(z / mp.sqrt(2)) / 2 - p_req, mp.mpf("2.5"))
         z2_exact = z_ex**2
-        z2_asym_corrected = 2 * (mp.log(nES) - mp.log(-mp.log(p1)))
+        z2_asym = 2 * (mp.log(nES) - mp.log(-mp.log(1 - x_fail)))
         z2_printed_eq8 = 2 * (mp.log(nES) - mp.log(1 - pS) / nGS)
-        ratio = z2_printed_eq8 / z2_exact
+        eq8_minus_asym = z2_printed_eq8 - z2_asym
+        asym_minus_exact = z2_asym - z2_exact
+        taylor_2 = x_fail + (mp.mpf(5) / 12) * x_fail**2
         amh19_eq8_results.append({
             **cs,
+            "x_single_gs_fail": float(x_fail),
+            "in_small_x_regime": bool(x_fail <= mp.mpf("0.01")),
             "p_req": float(p_req),
             "z2_exact_eq67": float(z2_exact),
-            "z2_asym_corrected": float(z2_asym_corrected),
+            "z2_asym_corrected": float(z2_asym),
             "z2_printed_eq8": float(z2_printed_eq8),
-            "printed_over_exact": float(ratio),
-            "abs_diff_printed_vs_exact": float(abs(z2_printed_eq8 - z2_exact)),
+            "eq8_minus_asym": float(eq8_minus_asym),
+            "asym_minus_exact": float(asym_minus_exact),
+            "eq8_minus_exact": float(z2_printed_eq8 - z2_exact),
+            "small_x_taylor_residual": float(abs(eq8_minus_asym - taylor_2)),
         })
 
     # Exact 1/f^alpha flux-noise integral: sigma^2(t_f) = 2 A^2 int_{2pi/t_f}^{w_UV} w^{-alpha} dw
@@ -154,6 +166,7 @@ def main() -> None:
         "pair_variance_sympy": str(var_pair),
         "p_z_arb80": p_z_table,
         "amh19_eq8_audit": amh19_eq8_results,
+        "amh19_eq8_taylor_sympy": str(eq8_taylor),
         "flux_noise_alpha1_sympy": str(int_alpha1),
         "flux_noise_alpha2_sympy": str(int_alpha_gt1),
         "flux_noise_alpha1_exp_gap_residual": float(var1_exp_sub),
@@ -452,11 +465,11 @@ def main() -> None:
         {
             "id": "AMH19-Eq8",
             "ref": "Albash, Martin-Mayor, Hen (2019), arXiv:1806.03744, Eq. (8)",
-            "claim": "Printed z^2 ~ 2[log(N_ES) - log(1-p_S)/N_GS] vs exact inversion of Eqs. (6)-(7)",
-            "metric_name": "max_abs_diff_printed_vs_exact_z2",
-            "metric_value": max(r["abs_diff_printed_vs_exact"] for r in amh19_eq8_results),
-            "discrepancy_detected": bool(max(r["abs_diff_printed_vs_exact"] for r in amh19_eq8_results) > 1.0),
-            "note": "Exact inversion gives z^2 ~ 2[ln N_ES - ln(-ln(1 - (1-p_S)^{1/N_GS}))]; confirmed directly in arXiv source QAanalogErrors_v19.tex.",
+            "claim": "Small-failure-rate asymptotic z^2 ~ 2[log(N_ES) - log(1-p_S)/N_GS] agrees with 2[ln N_ES - ln(-ln(1-x))] for x = (1-p_S)^{1/N_GS} << 1",
+            "metric_name": "max_abs_eq8_minus_asym_for_x_le_0p01",
+            "metric_value": max(abs(r["eq8_minus_asym"]) for r in amh19_eq8_results if r["in_small_x_regime"]),
+            "discrepancy_detected": bool(max(abs(r["eq8_minus_asym"]) for r in amh19_eq8_results if r["in_small_x_regime"]) > 0.05),
+            "note": "Valid small-x asymptotic (no algebraic slip): z^2_eq8 - z^2_asym = x + (5/12)x^2 + O(x^3) (0.01004 at x=0.01, 0.00100 at x=0.001). The larger gap to exact inversion (e.g. 4.589 at p_S=0.99, N_GS=1, N_ES=100) comes from the shared leading Gaussian-tail truncation; large x (small p_S or large N_GS) lies outside Eq. (8)'s domain of validity.",
         },
         {
             "id": "VAL16-Eq5",

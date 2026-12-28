@@ -1,6 +1,6 @@
 {
   "audit_checked_by_calculation": 7,
-  "audit_discrepancies_flagged": 3,
+  "audit_discrepancies_flagged": 2,
   "audit_manual_reading_only": 7,
   "cpp_live_recompiled": true,
   "dm_max_herm_err": 1.36997033939e-15,
@@ -23,7 +23,8 @@
   "slepian_biv_gap": 0.007879546211400268,
   "slepian_mc_strict_pos": 8,
   "slepian_mc_violations": 0,
-  "t1_amh19_eq8_max_diff": 7.597290429609506,
+  "t1_amh19_eq8_pS99_tail_gap": 4.588895056441057,
+  "t1_amh19_eq8_small_x_gap": 0.010041918423024043,
   "t1_t2_single_qubit_err": 4.5649595215e-13,
   "t2_cx4_lambda_th": 1.0034363594709552,
   "t2_cx4_p_log_cond": 0.024924426647114035,

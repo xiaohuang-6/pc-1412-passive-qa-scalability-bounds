@@ -20,12 +20,12 @@
         "ref": "Albash, Martin-Mayor, Hen (2019), arXiv:1806.03744, Eq. (6)"
       },
       {
-        "claim": "Printed z^2 ~ 2[log(N_ES) - log(1-p_S)/N_GS] vs exact inversion of Eqs. (6)-(7)",
-        "discrepancy_detected": true,
+        "claim": "Small-failure-rate asymptotic z^2 ~ 2[log(N_ES) - log(1-p_S)/N_GS] agrees with 2[ln N_ES - ln(-ln(1-x))] for x = (1-p_S)^{1/N_GS} << 1",
+        "discrepancy_detected": false,
         "id": "AMH19-Eq8",
-        "metric_name": "max_abs_diff_printed_vs_exact_z2",
-        "metric_value": 7.597290429609505,
-        "note": "Exact inversion gives z^2 ~ 2[ln N_ES - ln(-ln(1 - (1-p_S)^{1/N_GS}))]; confirmed directly in arXiv source QAanalogErrors_v19.tex.",
+        "metric_name": "max_abs_eq8_minus_asym_for_x_le_0p01",
+        "metric_value": 0.01004191842302274,
+        "note": "Valid small-x asymptotic (no algebraic slip): z^2_eq8 - z^2_asym = x + (5/12)x^2 + O(x^3) (0.01004 at x=0.01, 0.00100 at x=0.001). The larger gap to exact inversion (e.g. 4.589 at p_S=0.99, N_GS=1, N_ES=100) comes from the shared leading Gaussian-tail truncation; large x (small p_S or large N_GS) lies outside Eq. (8)'s domain of validity.",
         "ref": "Albash, Martin-Mayor, Hen (2019), arXiv:1806.03744, Eq. (8)"
       },
       {
@@ -107,12 +107,31 @@
   "theorem1": {
     "amh19_eq8_audit": [
       {
+        "N_ES": 1000,
+        "N_GS": 1,
+        "asym_minus_exact": 5.035938089253681,
+        "eq8_minus_asym": 0.0010004169168411042,
+        "eq8_minus_exact": 5.036938506170522,
+        "in_small_x_regime": true,
+        "p_S": 0.999,
+        "p_req": 1.0004998330832417e-06,
+        "small_x_taylor_residual": 2.501744376052843e-10,
+        "x_single_gs_fail": 0.001,
+        "z2_asym_corrected": 27.630020699011705,
+        "z2_exact_eq67": 22.594082609758026,
+        "z2_printed_eq8": 27.631021115928547
+      },
+      {
         "N_ES": 100,
         "N_GS": 1,
-        "abs_diff_printed_vs_exact": 4.598936974864079,
+        "asym_minus_exact": 4.588895056441057,
+        "eq8_minus_asym": 0.01004191842302274,
+        "eq8_minus_exact": 4.598936974864079,
+        "in_small_x_regime": true,
         "p_S": 0.99,
         "p_req": 0.00010049830824166791,
-        "printed_over_exact": 1.3327320381346814,
+        "small_x_taylor_residual": 2.517563560739594e-07,
+        "x_single_gs_fail": 0.01,
         "z2_asym_corrected": 18.410638825529343,
         "z2_exact_eq67": 13.821743769088286,
         "z2_printed_eq8": 18.420680743952367
@@ -120,10 +139,14 @@
       {
         "N_ES": 100,
         "N_GS": 1,
-        "abs_diff_printed_vs_exact": 4.535004416846649,
+        "asym_minus_exact": 3.8817358968900866,
+        "eq8_minus_asym": 0.653268519956562,
+        "eq8_minus_exact": 4.535004416846649,
+        "in_small_x_regime": false,
         "p_S": 0.5,
         "p_req": 0.006907504562964098,
-        "printed_over_exact": 1.7481492899178712,
+        "small_x_taylor_residual": 0.049101853289895296,
+        "x_single_gs_fail": 0.5,
         "z2_asym_corrected": 9.94336621313951,
         "z2_exact_eq67": 6.061630316249425,
         "z2_printed_eq8": 10.596634733096073
@@ -131,10 +154,14 @@
       {
         "N_ES": 100,
         "N_GS": 1,
-        "abs_diff_printed_vs_exact": 6.356332843271927,
+        "asym_minus_exact": 3.281872919949122,
+        "eq8_minus_asym": 3.074459923322805,
+        "eq8_minus_exact": 6.356332843271927,
+        "in_small_x_regime": false,
         "p_S": 0.01,
         "p_req": 0.04500741397856405,
-        "printed_over_exact": 3.2115843942000493,
+        "small_x_taylor_residual": 1.676084923322805,
+        "x_single_gs_fail": 0.99,
         "z2_asym_corrected": 6.155981120360381,
         "z2_exact_eq67": 2.8741082004112584,
         "z2_printed_eq8": 9.230441043683186
@@ -142,10 +169,14 @@
       {
         "N_ES": 10000,
         "N_GS": 100,
-        "abs_diff_printed_vs_exact": 6.798103332344986,
+        "asym_minus_exact": 4.442597054793968,
+        "eq8_minus_asym": 2.3555062775510187,
+        "eq8_minus_exact": 6.798103332344986,
+        "in_small_x_regime": false,
         "p_S": 0.99,
         "p_req": 0.0003100447309657812,
-        "printed_over_exact": 1.5803063215730597,
+        "small_x_taylor_residual": 1.0205091751312871,
+        "x_single_gs_fail": 0.954992586021436,
         "z2_asym_corrected": 16.15727787012111,
         "z2_exact_eq67": 11.71468081532714,
         "z2_printed_eq8": 18.51278414767213
@@ -153,15 +184,20 @@
       {
         "N_ES": 10000,
         "N_GS": 100,
-        "abs_diff_printed_vs_exact": 7.597290429609505,
+        "asym_minus_exact": 4.3745177142570775,
+        "eq8_minus_asym": 3.222772715352428,
+        "eq8_minus_exact": 7.597290429609505,
+        "in_small_x_regime": false,
         "p_S": 0.5,
         "p_req": 0.0004973909441498109,
-        "printed_over_exact": 1.7010346855217613,
+        "small_x_taylor_residual": 1.8187499263764924,
+        "x_single_gs_fail": 0.9930924954370359,
         "z2_asym_corrected": 15.211770972211136,
         "z2_exact_eq67": 10.837253257954059,
         "z2_printed_eq8": 18.434543687563565
       }
     ],
+    "amh19_eq8_taylor_sympy": "x**3/4 + 5*x**2/12 + x",
     "flux_noise_alpha1_exp_gap_residual": 0.0,
     "flux_noise_alpha1_sympy": "-2*A**2*log(w_IR) + 2*A**2*log(w_UV)",
     "flux_noise_alpha2_sympy": "2*A**2*(-w_IR + w_UV)/(w_IR*w_UV)",

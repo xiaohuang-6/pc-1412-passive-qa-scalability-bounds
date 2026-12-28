@@ -109,7 +109,7 @@ def run_verification(
     _require(cpp.get("schema") == "pc1412-cpp-results/1", "cpp_schema_mismatch")
 
     # ------------------------------------------------------------------
-    # Theorem 1: AMH19 Eq. (4), Eq. (6) Slepian, Eq. (8) discrepancy, 1/f
+    # Theorem 1: AMH19 Eq. (4), Eq. (6) Slepian, Eq. (8) small-x validity, 1/f
     # ------------------------------------------------------------------
     t1 = certs["theorem1"]
     sig, W, D = sp.symbols("sigma W D", positive=True, real=True)
@@ -124,22 +124,38 @@ def run_verification(
         _require(abs(float(pa.mid()) - rec["p_z"]) < 1e-13, f"t1_pz_mismatch:{z_str}")
         _require(rec["arb_mp_diff"] < 1e-70, f"t1_arb_mp_diff_large:{z_str}")
 
+    x_s = sp.Symbol("x", positive=True, real=True)
+    tay_re = sp.series(2 * sp.log(-sp.log(1 - x_s) / x_s), x_s, 0, 4).removeO()
+    _require(sp.simplify(sp.sympify(t1["amh19_eq8_taylor_sympy"], locals={"x": x_s}) - tay_re) == 0, "t1_eq8_taylor_mismatch")
     eq8 = t1["amh19_eq8_audit"]
-    _require(len(eq8) == 5, "t1_eq8_case_count")
-    max_eq8_diff = 0.0
+    _require(len(eq8) == 6, "t1_eq8_case_count")
+    max_small_x_gap = 0.0
+    max_small_x_tay_res = 0.0
+    pS99_tail_gap = 0.0
     for row in eq8:
         pS = mp.mpf(str(row["p_S"]))
         nGS = mp.mpf(row["N_GS"])
         nES = mp.mpf(row["N_ES"])
-        p1 = 1 - (1 - pS) ** (1 / nGS)
+        x_fail = (1 - pS) ** (1 / nGS)
+        p1 = 1 - x_fail
         p_req = 1 - p1 ** (1 / nES)
         z_ex = mp.findroot(lambda z: mp.erfc(z / mp.sqrt(2)) / 2 - p_req, mp.mpf("2.5"))
         z2_ex = float(z_ex**2)
+        z2_as = float(2 * (mp.log(nES) - mp.log(-mp.log(1 - x_fail))))
         z2_pr = float(2 * (mp.log(nES) - mp.log(1 - pS) / nGS))
+        _require(abs(float(x_fail) - row["x_single_gs_fail"]) < 1e-12, "t1_eq8_x_mismatch")
+        _require((x_fail <= mp.mpf("0.01")) == bool(row["in_small_x_regime"]), "t1_eq8_regime_flag_mismatch")
         _require(abs(z2_ex - row["z2_exact_eq67"]) < 1e-9, "t1_eq8_exact_mismatch")
+        _require(abs(z2_as - row["z2_asym_corrected"]) < 1e-9, "t1_eq8_asym_mismatch")
         _require(abs(z2_pr - row["z2_printed_eq8"]) < 1e-9, "t1_eq8_printed_mismatch")
-        max_eq8_diff = max(max_eq8_diff, abs(z2_pr - z2_ex))
-    _require(max_eq8_diff > 5.0, "t1_eq8_discrepancy_missing")
+        _require(abs((z2_pr - z2_as) - row["eq8_minus_asym"]) < 1e-9, "t1_eq8_decomp_mismatch")
+        _require(abs((z2_as - z2_ex) - row["asym_minus_exact"]) < 1e-9, "t1_eq8_tail_mismatch")
+        if row["in_small_x_regime"]:
+            max_small_x_gap = max(max_small_x_gap, abs(z2_pr - z2_as))
+            max_small_x_tay_res = max(max_small_x_tay_res, row["small_x_taylor_residual"])
+        if row["p_S"] == 0.99 and row["N_GS"] == 1 and row["N_ES"] == 100:
+            pS99_tail_gap = z2_as - z2_ex
+    _require(max_small_x_gap <= 0.02 and max_small_x_tay_res <= 1e-5, "t1_eq8_small_x_limit_failed")
 
     slep = t1["slepian_bivariate_rho_1_3"]
     z0 = mp.mpf(str(slep["z0"]))
@@ -398,8 +414,10 @@ def run_verification(
     for entry in chk + man:
         for forbidden in ("verified", "confirmed"):
             _require(forbidden not in entry, f"audit_forbidden_hardcoded_key:{forbidden}")
+    eq8_entry = [x for x in chk if x["id"] == "AMH19-Eq8"][0]
+    _require(eq8_entry["discrepancy_detected"] is False, "audit_eq8_should_not_flag_slip")
     n_disc = sum(1 for x in chk if x["discrepancy_detected"] is True)
-    _require(n_disc == 3, "audit_discrepancy_count_mismatch")
+    _require(n_disc == 2, "audit_discrepancy_count_mismatch")
 
     # Check manifest & live C++17 replay
     manifest_files_ok = verify_manifest(repo_root) if check_manifest_flag else 0
@@ -430,7 +448,8 @@ def run_verification(
         "slepian_biv_gap": slep["slepian_gap"],
         "slepian_mc_strict_pos": slep_strict_pos,
         "slepian_mc_violations": slep_violations,
-        "t1_amh19_eq8_max_diff": max_eq8_diff,
+        "t1_amh19_eq8_pS99_tail_gap": pS99_tail_gap,
+        "t1_amh19_eq8_small_x_gap": max_small_x_gap,
         "t1_t2_single_qubit_err": tq["abs_err"],
         "t2_cx4_lambda_th": cx["lambda_thermal_surrogate"],
         "t2_cx4_p_log_cond": cx["p_log_cond_exact"],
