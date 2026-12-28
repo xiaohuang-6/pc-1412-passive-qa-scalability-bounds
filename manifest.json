@@ -1,0 +1,66 @@
+{
+  "files": {
+    "LICENSE": {
+      "bytes": 422,
+      "sha256": "2b75277d44e8b560d61b9a9e5f1cf6ea7d50c2b14f1130b59048421606e2cb51"
+    },
+    "README.md": {
+      "bytes": 3778,
+      "sha256": "5eca328f08b2e63179130f85e8af23033bc0b1b02b790f7bbae6bc24c6ee9a37"
+    },
+    "check_output.txt": {
+      "bytes": 1919,
+      "sha256": "d2abfa2c32b6a210e9c6f689a6386444829cc0ee315bb1e04c0aa7d9ebcbcb01"
+    },
+    "compute_certs.py": {
+      "bytes": 23830,
+      "sha256": "9d113688ae89e64b86326093c000f4c7d825f69f4f2145db99c6e1439544222b"
+    },
+    "cpp/qa_noise_solver.cpp": {
+      "bytes": 103874,
+      "sha256": "5c796ee092a8f66e0ba3ef6e5d15632b06f6240e0a06b98181ea36a447eb0ac7"
+    },
+    "data/certificates.json": {
+      "bytes": 14372,
+      "sha256": "dc58d69bf415e1699a1e148ed8df68bce7423fab5912847ea8dfa8d10093ae5c"
+    },
+    "data/cpp_results.json": {
+      "bytes": 17616,
+      "sha256": "c362835c967bd02a80f45c6127a4e962bbde187371b915fea7d021fdf3328cef"
+    },
+    "log.md": {
+      "bytes": 4144,
+      "sha256": "8e442f3ddcf8af315da61fc0e8a30b7f5e3d6b7e38344ec2d0e89a58df6d626a"
+    },
+    "proof.md": {
+      "bytes": 21524,
+      "sha256": "c2c6879c77aba031467798804f318eeae3d4839c4039095eb38e6e4af8e88804"
+    },
+    "sources.md": {
+      "bytes": 5136,
+      "sha256": "5fccdc61d9e2894505b7c1e708c60dad089b985e13d4367848bd32565d37682b"
+    },
+    "summary.json": {
+      "bytes": 1009,
+      "sha256": "f5bab6d703bfd337655dd9ca65d04f4dedb7a2a48f4d5a1d8e1d59260de03f5e"
+    },
+    "tamper_test.py": {
+      "bytes": 5635,
+      "sha256": "ee9afc2c4a8827acb0f6c537c6447d2d5bfaf7797bb21a366b7bd3dfb18b3726"
+    },
+    "trace/events.jsonl": {
+      "bytes": 103078,
+      "sha256": "ebb9ccbe8ab1c784810eeb69a413f1bf99674b3f12233f8f8265324ac35b55ac"
+    },
+    "verify.py": {
+      "bytes": 18593,
+      "sha256": "eb7a0cc85b373fcf39495909d3bee0603f5685372362a9fe0e919e75a8c09200"
+    },
+    "verify.sh": {
+      "bytes": 97,
+      "sha256": "d08096d50bdf571bde08737d09bd9bc9c8bbc9bd4e2ae117ce191f4d51e49e77"
+    }
+  },
+  "problem": "PC-001412",
+  "schema": "pc-manifest/1"
+}
