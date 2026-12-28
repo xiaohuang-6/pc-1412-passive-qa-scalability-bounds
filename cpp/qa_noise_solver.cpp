@@ -2106,47 +2106,261 @@ int main(int argc, char** argv) {
         }
         out << "  ],\n";
 
-        // 4e. 2-logical-qubit [[4,1]] PAL-QAC (8 physical qubits, d=256) QJMC vs unencoded 2-qubit Ising
-        out << "  \"qac_2logical_qjmc\": [\n";
+        // 4e. 2-logical-qubit [[4,1]] PAL-QAC (8 physical qubits, d=256) vs unencoded 2-qubit (d=4)
+        // Strictly comparable local Glauber-thermal bit-flip Lindblad noise model:
+        //   L_q(s) = sum_st sqrt(r_{q,st}(s)) |st ^ (1<<q)><st|,
+        //   r_{q,st}(s) = g0 / (1 + exp(s * (E_diag[st^(1<<q)] - E_diag[st]) / T)) for s > 0.05,
+        // with full state-dependent non-Hermitian effective Hamiltonian
+        //   H_eff(s) = H(s) - (i/2) sum_q L_q^dag(s) L_q(s)
+        // and adaptive RK4 substepping controlling both RK4 stability and jump probability.
         {
-            double Jmax = 4.0, T = 0.6, h1 = -0.35, h2 = 0.25, J12 = 1.0, tf = 10.0;
-            double g0 = 0.08, sigJ = 0.05;
-            // Unencoded 2-qubit exact DM (J_12 = 1, h1=-0.35, h2=0.25, GS = |0,1> i.e. st=2 -> z0=+1, z1=-1)
-            {
-                RMat H2(4, 0.0);
-                // Local thermal flip rates via exact Davies AME at scale alpha=1.0
-                auto Hfn = [&](double s) {
-                    RMat H(4, 0.0);
-                    double A = 1.0 - s, B = s;
-                    for (int st = 0; st < 4; ++st) {
-                        double z0 = ((st >> 0) & 1) ? -1.0 : 1.0;
-                        double z1 = ((st >> 1) & 1) ? -1.0 : 1.0;
-                        H(st, st) = B * (J12 * z0 * z1 + h1 * z0 + h2 * z1);
-                        H(st ^ 1, st) -= A;
-                        H(st ^ 2, st) -= A;
+            auto glauber_rate = [](double dE, double T, double g0) {
+                double arg = std::max(-50.0, std::min(50.0, dE / T));
+                return g0 / (1.0 + std::exp(arg));
+            };
+
+            struct GlauberQJMCRet {
+                std::vector<double> avg_pop;
+                double mean_final_norm2 = 0.0;
+                double mean_jumps = 0.0;
+                double max_dp_tot = 0.0;
+                double max_rk4_param = 0.0;
+            };
+
+            auto run_glauber_qjmc = [&](int N, const std::vector<double>& E_diag, double tf, double T, double g0,
+                                        int n_slices, int n_traj, uint64_t seed, bool do_renorm) -> GlauberQJMCRet {
+                int d = 1 << N;
+                double inv_sqrt_d = 1.0 / std::sqrt(static_cast<double>(d));
+                std::vector<std::vector<cd>> psis(n_traj, std::vector<cd>(d, cd(inv_sqrt_d, 0.0)));
+                std::vector<cd> k1(d), k2(d), k3(d), k4(d), tmp(d), jtmp(d);
+                std::vector<std::vector<double>> rq(N, std::vector<double>(d, 0.0));
+                std::vector<std::vector<double>> sqrt_rq(N, std::vector<double>(d, 0.0));
+                std::vector<double> R_tot(d, 0.0);
+                std::vector<double> dp_q(N, 0.0);
+                RNG rng(seed);
+                double dt_slice = tf / static_cast<double>(n_slices);
+                double max_dp_tot = 0.0, max_rk4_param = 0.0;
+                long long total_jumps = 0;
+
+                double E_abs_max = 0.0;
+                for (int st = 0; st < d; ++st) E_abs_max = std::max(E_abs_max, std::abs(E_diag[st]));
+
+                for (int sl = 0; sl < n_slices; ++sl) {
+                    double sm = (sl + 0.5) / static_cast<double>(n_slices);
+                    double A = 1.0 - sm, B = sm;
+                    double R_max = 0.0;
+                    bool noise_on = (g0 > 0.0 && sm > 0.05);
+                    if (noise_on) {
+                        std::fill(R_tot.begin(), R_tot.end(), 0.0);
+                        for (int q = 0; q < N; ++q) {
+                            for (int st = 0; st < d; ++st) {
+                                double dE = B * (E_diag[st ^ (1 << q)] - E_diag[st]);
+                                double r = glauber_rate(dE, T, g0);
+                                rq[q][st] = r;
+                                sqrt_rq[q][st] = std::sqrt(r);
+                                R_tot[st] += r;
+                            }
+                        }
+                        for (int st = 0; st < d; ++st) R_max = std::max(R_max, R_tot[st]);
+                    } else {
+                        std::fill(R_tot.begin(), R_tot.end(), 0.0);
                     }
-                    return H;
-                };
-                std::vector<RMat> bops = {build_pauli_z(2, 0), build_pauli_z(2, 1),
-                                          build_pauli_x(2, 0), build_pauli_x(2, 1)};
-                DMDiagnostics dg;
-                CMat rho = evolve_ame(4, Hfn, bops, {}, tf, T, 0.025, 20.0, 60, 4, dg, true);
-                double p_unenc = rho(2, 2).real();
-                CMat rg = gibbs_state(Hfn(1.0), T);
-                out << "    {\"model\": \"unencoded_2q\", \"Ep\": 0, \"p_decoded_gs\": " << fmt(p_unenc)
-                    << ", \"p_gibbs_gs\": " << fmt(rg(2, 2).real()) << "},\n";
-            }
-            // 2-logical-qubit [[4,1]] PAL-QAC (d=256) with local Glauber-thermal spin-flip QJMC
-            // (explicitly labeled as local Glauber-thermal approximation for d=256)
-            std::vector<double> Eps = {0.5, 1.0, 2.0, 4.0};
-            RNG qrng(1412777ULL);
-            for (size_t ei = 0; ei < Eps.size(); ++ei) {
-                double Ep = Eps[ei];
-                double alpha = Jmax / (1.0 + Ep);
-                double dh[8];
-                for (int q = 0; q < 8; ++q) dh[q] = sigJ * Jmax * qrng.normal();
-                // Precompute diagonal problem energy E(st) for all 256 basis states
-                std::vector<double> E_diag(256, 0.0);
+                    double E_bound = B * E_abs_max + static_cast<double>(N) * A;
+                    double rate_bound = E_bound + 0.5 * R_max;
+                    int nsub = std::max(2, static_cast<int>(std::ceil(dt_slice * rate_bound / 0.15)));
+                    if (noise_on) {
+                        nsub = std::max(nsub, static_cast<int>(std::ceil(dt_slice * R_max / 0.05)));
+                    }
+                    double dt = dt_slice / static_cast<double>(nsub);
+                    max_rk4_param = std::max(max_rk4_param, dt * rate_bound);
+
+                    auto rhs = [&](const std::vector<cd>& v, std::vector<cd>& dv) {
+                        for (int st = 0; st < d; ++st) {
+                            double re = -0.5 * R_tot[st];
+                            double im = -B * E_diag[st];
+                            dv[st] = cd(re, im) * v[st];
+                        }
+                        cd mIA(0.0, A); // -i * (-A) = +i * A
+                        for (int st = 0; st < d; ++st) {
+                            cd vs = mIA * v[st];
+                            for (int q = 0; q < N; ++q) dv[st ^ (1 << q)] += vs;
+                        }
+                    };
+
+                    for (int sub = 0; sub < nsub; ++sub) {
+                        for (int tr = 0; tr < n_traj; ++tr) {
+                            auto& psi = psis[tr];
+                            bool jumped = false;
+                            if (noise_on) {
+                                double dp_tot = 0.0;
+                                for (int q = 0; q < N; ++q) {
+                                    double acc = 0.0;
+                                    const auto& rqv = rq[q];
+                                    for (int st = 0; st < d; ++st) acc += rqv[st] * std::norm(psi[st]);
+                                    dp_q[q] = dt * acc;
+                                    dp_tot += dp_q[q];
+                                }
+                                max_dp_tot = std::max(max_dp_tot, dp_tot);
+                                if (dp_tot > 0.25) throw std::runtime_error("QJMC jump probability too large!");
+                                if (rng.uniform() < dp_tot && dp_tot > 0.0) {
+                                    double u = rng.uniform() * dp_tot, acc = 0.0;
+                                    int cq = N - 1;
+                                    for (int q = 0; q < N; ++q) {
+                                        acc += dp_q[q];
+                                        if (u <= acc) {
+                                            cq = q;
+                                            break;
+                                        }
+                                    }
+                                    double n2 = 0.0;
+                                    int bit = 1 << cq;
+                                    const auto& srqv = sqrt_rq[cq];
+                                    for (int st = 0; st < d; ++st) {
+                                        int src = st ^ bit;
+                                        jtmp[st] = srqv[src] * psi[src];
+                                        n2 += std::norm(jtmp[st]);
+                                    }
+                                    double invn = 1.0 / std::sqrt(std::max(n2, 1e-30));
+                                    for (int st = 0; st < d; ++st) psi[st] = jtmp[st] * invn;
+                                    ++total_jumps;
+                                    jumped = true;
+                                }
+                            }
+                            if (!jumped) {
+                                // State-dependent non-Hermitian no-jump RK4 step:
+                                // dpsi/dt = -i H(sm) psi - 0.5 sum_q L_q^dag L_q psi
+                                rhs(psi, k1);
+                                for (int i = 0; i < d; ++i) tmp[i] = psi[i] + 0.5 * dt * k1[i];
+                                rhs(tmp, k2);
+                                for (int i = 0; i < d; ++i) tmp[i] = psi[i] + 0.5 * dt * k2[i];
+                                rhs(tmp, k3);
+                                for (int i = 0; i < d; ++i) tmp[i] = psi[i] + dt * k3[i];
+                                rhs(tmp, k4);
+                                double n2 = 0.0;
+                                for (int i = 0; i < d; ++i) {
+                                    psi[i] += (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
+                                    n2 += std::norm(psi[i]);
+                                }
+                                if (do_renorm) {
+                                    double invn = 1.0 / std::sqrt(std::max(n2, 1e-30));
+                                    for (int i = 0; i < d; ++i) psi[i] *= invn;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GlauberQJMCRet ret;
+                ret.avg_pop.assign(d, 0.0);
+                double norm2_sum = 0.0;
+                for (int tr = 0; tr < n_traj; ++tr) {
+                    double n2 = 0.0;
+                    for (int st = 0; st < d; ++st) {
+                        double p = std::norm(psis[tr][st]);
+                        ret.avg_pop[st] += p;
+                        n2 += p;
+                    }
+                    norm2_sum += n2;
+                }
+                for (int st = 0; st < d; ++st) ret.avg_pop[st] /= static_cast<double>(n_traj);
+                ret.mean_final_norm2 = norm2_sum / static_cast<double>(n_traj);
+                ret.mean_jumps = static_cast<double>(total_jumps) / static_cast<double>(n_traj);
+                ret.max_dp_tot = max_dp_tot;
+                ret.max_rk4_param = max_rk4_param;
+                return ret;
+            };
+
+            auto evolve_glauber_dm = [&](int N, const std::vector<double>& E_diag, double tf, double T, double g0,
+                                         int n_slices, DMDiagnostics& dg) -> CMat {
+                int d = 1 << N;
+                CMat rho(d);
+                double inv_d = 1.0 / static_cast<double>(d);
+                for (int i = 0; i < d * d; ++i) rho.d[i] = cd(inv_d, 0.0);
+                double dt_slice = tf / static_cast<double>(n_slices);
+                std::vector<std::vector<double>> sqrt_rq(N, std::vector<double>(d, 0.0));
+                std::vector<double> R_tot(d, 0.0);
+                double E_abs_max = 0.0;
+                for (int st = 0; st < d; ++st) E_abs_max = std::max(E_abs_max, std::abs(E_diag[st]));
+
+                CMat k1(d), k2(d), k3(d), k4(d), tmp(d);
+                for (int sl = 0; sl < n_slices; ++sl) {
+                    double sm = (sl + 0.5) / static_cast<double>(n_slices);
+                    double A = 1.0 - sm, B = sm;
+                    double R_max = 0.0;
+                    bool noise_on = (g0 > 0.0 && sm > 0.05);
+                    if (noise_on) {
+                        std::fill(R_tot.begin(), R_tot.end(), 0.0);
+                        for (int q = 0; q < N; ++q) {
+                            for (int st = 0; st < d; ++st) {
+                                double dE = B * (E_diag[st ^ (1 << q)] - E_diag[st]);
+                                double r = glauber_rate(dE, T, g0);
+                                sqrt_rq[q][st] = std::sqrt(r);
+                                R_tot[st] += r;
+                            }
+                        }
+                        for (int st = 0; st < d; ++st) R_max = std::max(R_max, R_tot[st]);
+                    } else {
+                        std::fill(R_tot.begin(), R_tot.end(), 0.0);
+                    }
+                    double E_bound = B * E_abs_max + static_cast<double>(N) * A;
+                    int nsub = std::max(4, static_cast<int>(std::ceil(dt_slice * (E_bound + R_max) / 0.20)));
+                    double dt = dt_slice / static_cast<double>(nsub);
+                    auto rhs = [&](const CMat& r, CMat& dr) {
+                        for (int a = 0; a < d; ++a) {
+                            for (int b = 0; b < d; ++b) {
+                                // -i [H, r]_{a,b}
+                                cd val = cd(0.0, -B * (E_diag[a] - E_diag[b])) * r(a, b);
+                                cd comm_x(0.0, 0.0);
+                                for (int q = 0; q < N; ++q) {
+                                    int bit = 1 << q;
+                                    comm_x += r(a ^ bit, b) - r(a, b ^ bit);
+                                }
+                                val += cd(0.0, A) * comm_x; // -i * (-A) * [sum X, r]
+                                if (noise_on) {
+                                    val -= 0.5 * (R_tot[a] + R_tot[b]) * r(a, b);
+                                    for (int q = 0; q < N; ++q) {
+                                        int bit = 1 << q;
+                                        int sa = a ^ bit, sb = b ^ bit;
+                                        val += (sqrt_rq[q][sa] * sqrt_rq[q][sb]) * r(sa, sb);
+                                    }
+                                }
+                                dr(a, b) = val;
+                            }
+                        }
+                    };
+                    for (int sub = 0; sub < nsub; ++sub) {
+                        rhs(rho, k1);
+                        for (int i = 0; i < d * d; ++i) tmp.d[i] = rho.d[i] + 0.5 * dt * k1.d[i];
+                        rhs(tmp, k2);
+                        for (int i = 0; i < d * d; ++i) tmp.d[i] = rho.d[i] + 0.5 * dt * k2.d[i];
+                        rhs(tmp, k3);
+                        for (int i = 0; i < d * d; ++i) tmp.d[i] = rho.d[i] + dt * k3.d[i];
+                        rhs(tmp, k4);
+                        for (int i = 0; i < d * d; ++i)
+                            rho.d[i] += (dt / 6.0) * (k1.d[i] + 2.0 * k2.d[i] + 2.0 * k3.d[i] + k4.d[i]);
+                    }
+                }
+                dg.trace_err = std::abs(mat_trace_real(rho) - 1.0);
+                dg.herm_err = mat_herm_err(rho);
+                dg.min_eig = min_eig_herm(rho);
+                global_max_trace_err = std::max(global_max_trace_err, dg.trace_err);
+                global_max_herm_err = std::max(global_max_herm_err, dg.herm_err);
+                global_min_dm_eig = std::min(global_min_dm_eig, dg.min_eig);
+                return rho;
+            };
+
+            auto build_unenc_E = [&](double alpha, double J12, double h1, double h2, double dh0, double dh1) {
+                std::vector<double> E(4, 0.0);
+                for (int st = 0; st < 4; ++st) {
+                    double z0 = ((st >> 0) & 1) ? -1.0 : 1.0;
+                    double z1 = ((st >> 1) & 1) ? -1.0 : 1.0;
+                    E[st] = alpha * (J12 * z0 * z1 + h1 * z0 + h2 * z1) + dh0 * z0 + dh1 * z1;
+                }
+                return E;
+            };
+
+            auto build_pal2_E = [&](double Ep, double alpha, double J12, double h1, double h2, const double dh[8]) {
+                std::vector<double> E(256, 0.0);
                 for (int st = 0; st < 256; ++st) {
                     double z[8];
                     for (int q = 0; q < 8; ++q) z[q] = ((st >> q) & 1) ? -1.0 : 1.0;
@@ -2156,101 +2370,131 @@ int main(int argc, char** argv) {
                         ep += alpha * (J12 * z[k] * z[k + 4] + h1 * z[k] + h2 * z[k + 4]);
                     }
                     for (int q = 0; q < 8; ++q) ep += dh[q] * z[q];
-                    E_diag[st] = ep;
+                    E[st] = ep;
                 }
-                // Run 400 QJMC trajectories (state-vector RK4 + local Glauber-thermal bit flips at instantaneous E_diag)
-                int n_traj = 400, n_steps = 200;
-                double dt = tf / n_steps;
-                double p_dec = 0.0, p_code = 0.0;
-                std::vector<cd> psi(256), k1(256), k2(256), k3(256), k4(256), tmp(256);
-                auto apply_H = [&](double s, const std::vector<cd>& v, std::vector<cd>& dv) {
-                    double A = 1.0 - s, B = s;
-                    for (int st = 0; st < 256; ++st) dv[st] = B * E_diag[st] * v[st];
-                    for (int st = 0; st < 256; ++st) {
-                        cd vs = -A * v[st];
-                        for (int q = 0; q < 8; ++q) dv[st ^ (1 << q)] += vs;
-                    }
-                };
-                for (int tr = 0; tr < n_traj; ++tr) {
-                    std::fill(psi.begin(), psi.end(), cd(1.0 / 16.0, 0.0));
-                    for (int k = 0; k < n_steps; ++k) {
-                        double s = (k + 0.5) / n_steps;
-                        // Unitary RK4 step
-                        auto rhs = [&](const std::vector<cd>& v, std::vector<cd>& dv) {
-                            apply_H(s, v, dv);
-                            for (int i = 0; i < 256; ++i) dv[i] *= cd(0.0, -1.0);
-                        };
-                        rhs(psi, k1);
-                        for (int i = 0; i < 256; ++i) tmp[i] = psi[i] + 0.5 * dt * k1[i];
-                        rhs(tmp, k2);
-                        for (int i = 0; i < 256; ++i) tmp[i] = psi[i] + 0.5 * dt * k2[i];
-                        rhs(tmp, k3);
-                        for (int i = 0; i < 256; ++i) tmp[i] = psi[i] + dt * k3[i];
-                        rhs(tmp, k4);
-                        for (int i = 0; i < 256; ++i)
-                            psi[i] += (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);
-                        // Sample stochastic local Glauber-thermal flip jump per qubit (first-order operator splitting)
-                        // Note: for each basis state we compute average flip rate; sample one qubit jump proportional to g0 * <Glauber>
-                        if (s > 0.05) {
-                            double rates[8];
-                            double rtot = 0.0;
-                            for (int q = 0; q < 8; ++q) {
-                                double rq = 0.0;
-                                for (int st = 0; st < 256; ++st) {
-                                    double p = std::norm(psi[st]);
-                                    if (p < 1e-12) continue;
-                                    double dE = s * (E_diag[st ^ (1 << q)] - E_diag[st]);
-                                    double arg = std::max(-50.0, std::min(50.0, dE / T));
-                                    rq += p * g0 / (1.0 + std::exp(arg));
-                                }
-                                rates[q] = rq;
-                                rtot += rq;
-                            }
-                            if (qrng.uniform() < dt * rtot) {
-                                double u = qrng.uniform() * rtot, acc = 0.0;
-                                int cq = 7;
-                                for (int q = 0; q < 8; ++q) {
-                                    acc += rates[q];
-                                    if (u <= acc) {
-                                        cq = q;
-                                        break;
-                                    }
-                                }
-                                // Apply conditional Kraus sqrt(rate) X_cq
-                                double n2 = 0.0;
-                                for (int st = 0; st < 256; ++st) {
-                                    int stf = st ^ (1 << cq);
-                                    double dE = s * (E_diag[st] - E_diag[stf]);
-                                    double arg = std::max(-50.0, std::min(50.0, dE / T));
-                                    tmp[st] = std::sqrt(g0 / (1.0 + std::exp(arg))) * psi[stf];
-                                    n2 += std::norm(tmp[st]);
-                                }
-                                double invn = 1.0 / std::sqrt(std::max(n2, 1e-30));
-                                for (int st = 0; st < 256; ++st) psi[st] = tmp[st] * invn;
-                            }
-                        }
-                    }
-                    for (int st = 0; st < 256; ++st) {
-                        double p = std::norm(psi[st]);
-                        int b1 = __builtin_popcount(st & 7);
-                        int b2 = __builtin_popcount((st >> 4) & 7);
-                        // Logical GS is Z1=+1 (b1<=1), Z2=-1 (b2>=2)
-                        if (b1 <= 1 && b2 >= 2) p_dec += p;
-                        if (((st & 15) == 0 || (st & 15) == 15) &&
-                            (((st >> 4) & 15) == 0 || ((st >> 4) & 15) == 15)) {
-                            p_code += p;
-                        }
+                return E;
+            };
+
+            auto score_pal2 = [&](const std::vector<double>& pops, double& p_dec, double& p_code) {
+                p_dec = 0.0;
+                p_code = 0.0;
+                for (int st = 0; st < 256; ++st) {
+                    double p = pops[st];
+                    int b1 = __builtin_popcount(st & 7);
+                    int b2 = __builtin_popcount((st >> 4) & 7);
+                    if (b1 <= 1 && b2 >= 2) p_dec += p;
+                    if (((st & 15) == 0 || (st & 15) == 15) &&
+                        (((st >> 4) & 15) == 0 || ((st >> 4) & 15) == 15)) {
+                        p_code += p;
                     }
                 }
+            };
+
+            double Jmax = 4.0, T = 0.6, h1 = -0.35, h2 = 0.25, J12 = 1.0, tf = 10.0;
+            double g0 = 0.08, sigJ = 0.05;
+            int n_slices = 100;
+            // Shared disorder realizations across unencoded and all E_p values
+            const int n_dis = 5;
+            RNG drng(1412777ULL);
+            double dh_draws[n_dis][8];
+            for (int dr = 0; dr < n_dis; ++dr)
+                for (int q = 0; q < 8; ++q) dh_draws[dr][q] = sigJ * Jmax * drng.normal();
+            double dh_zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+
+            // (i) Direct validation of state-dependent non-Hermitian QJMC vs exact Lindblad DM on d=4
+            auto E_u_jmax_clean = build_unenc_E(Jmax, J12, h1, h2, 0.0, 0.0);
+            DMDiagnostics dg_u;
+            CMat rho_u_jmax = evolve_glauber_dm(2, E_u_jmax_clean, tf, T, g0, n_slices, dg_u);
+            auto qj_u_jmax = run_glauber_qjmc(2, E_u_jmax_clean, tf, T, g0, n_slices, 2000, 1412901ULL, true);
+            // (ii) Unrenormalized unitary (g0=0) RK4 norm-preservation control at E_p = 4.0
+            auto E_p4_clean = build_pal2_E(4.0, Jmax / 5.0, J12, h1, h2, dh_zero);
+            auto ctrl_p4 = run_glauber_qjmc(8, E_p4_clean, tf, T, 0.0, n_slices, 1, 1412902ULL, false);
+
+            out << "  \"qac_2logical_validation\": {\n"
+                << "    \"noise_model\": \"local_glauber_thermal_bitflip\",\n"
+                << "    \"g0\": " << fmt(g0) << ", \"T\": " << fmt(T) << ", \"tf\": " << fmt(tf)
+                << ", \"J_max\": " << fmt(Jmax) << ", \"sigma_J\": " << fmt(sigJ)
+                << ", \"n_dis\": " << n_dis << ",\n"
+                << "    \"d4_dm_p_gs\": " << fmt(rho_u_jmax(2, 2).real())
+                << ", \"d4_qjmc_p_gs\": " << fmt(qj_u_jmax.avg_pop[2])
+                << ", \"d4_qjmc_vs_dm_abs_diff\": " << fmt(std::abs(rho_u_jmax(2, 2).real() - qj_u_jmax.avg_pop[2]))
+                << ", \"d4_qjmc_norm2\": " << fmt(qj_u_jmax.mean_final_norm2)
+                << ", \"d4_dm_trace_err\": " << fmt(dg_u.trace_err) << ",\n"
+                << "    \"unitary_Ep4_unrenorm_norm2\": " << fmt(ctrl_p4.mean_final_norm2)
+                << ", \"unitary_Ep4_max_rk4_param\": " << fmt(ctrl_p4.max_rk4_param) << "\n"
+                << "  },\n";
+
+            out << "  \"qac_2logical_qjmc\": [\n";
+            // Unencoded unit-scale baseline (alpha_L = 1.0, reference only) and J_max-matched baseline (alpha_L = 4.0)
+            for (int mode = 0; mode < 2; ++mode) {
+                double a_u = (mode == 0) ? 1.0 : Jmax;
+                auto E_c = build_unenc_E(a_u, J12, h1, h2, 0.0, 0.0);
+                DMDiagnostics dgc;
+                CMat rc = evolve_glauber_dm(2, E_c, tf, T, g0, n_slices, dgc);
+                double p_clean = rc(2, 2).real();
+                double p_dis = 0.0;
+                for (int dr = 0; dr < n_dis; ++dr) {
+                    auto E_d = build_unenc_E(a_u, J12, h1, h2, dh_draws[dr][0], dh_draws[dr][4]);
+                    DMDiagnostics dgd;
+                    CMat rd = evolve_glauber_dm(2, E_d, tf, T, g0, n_slices, dgd);
+                    p_dis += rd(2, 2).real();
+                }
+                p_dis /= n_dis;
+                RMat Hf_u(4, 0.0);
+                for (int st = 0; st < 4; ++st) Hf_u(st, st) = E_c[st];
+                CMat rg_u = gibbs_state(Hf_u, T);
+                out << "    {\"model\": \"" << (mode == 0 ? "unencoded_2q_unit_ref" : "unencoded_2q_Jmax_glauber_dm")
+                    << "\", \"Ep\": 0, \"alpha_L\": " << fmt(a_u)
+                    << ", \"p_decoded_gs_clean\": " << fmt(p_clean)
+                    << ", \"p_decoded_gs_dis\": " << fmt(p_dis)
+                    << ", \"p_gibbs_gs_clean\": " << fmt(rg_u(2, 2).real())
+                    << ", \"mean_final_norm2\": 1},\n";
+            }
+
+            std::vector<double> Eps = {0.5, 1.0, 2.0, 4.0};
+            for (size_t ei = 0; ei < Eps.size(); ++ei) {
+                double Ep = Eps[ei];
+                double alpha = Jmax / (1.0 + Ep);
+                auto E_c = build_pal2_E(Ep, alpha, J12, h1, h2, dh_zero);
+                auto rc = run_glauber_qjmc(8, E_c, tf, T, g0, n_slices, 400, 1413000ULL + ei * 100, true);
+                double p_dec_clean = 0.0, p_code_clean = 0.0;
+                score_pal2(rc.avg_pop, p_dec_clean, p_code_clean);
+
+                double p_dec_dis = 0.0, p_code_dis = 0.0, n2_dis = 0.0, jmp_dis = 0.0;
+                double max_dp = rc.max_dp_tot, max_rk4 = rc.max_rk4_param;
+                for (int dr = 0; dr < n_dis; ++dr) {
+                    auto E_d = build_pal2_E(Ep, alpha, J12, h1, h2, dh_draws[dr]);
+                    auto rd = run_glauber_qjmc(8, E_d, tf, T, g0, n_slices, 100, 1413500ULL + ei * 100 + dr, true);
+                    double pd = 0.0, pc = 0.0;
+                    score_pal2(rd.avg_pop, pd, pc);
+                    p_dec_dis += pd;
+                    p_code_dis += pc;
+                    n2_dis += rd.mean_final_norm2;
+                    jmp_dis += rd.mean_jumps;
+                    max_dp = std::max(max_dp, rd.max_dp_tot);
+                    max_rk4 = std::max(max_rk4, rd.max_rk4_param);
+                }
+                p_dec_dis /= n_dis;
+                p_code_dis /= n_dis;
+                n2_dis /= n_dis;
+                jmp_dis /= n_dis;
                 out << "    {\"model\": \"pal_qac_2log_glauber_qjmc\", \"Ep\": " << fmt(Ep)
                     << ", \"alpha_L\": " << fmt(alpha)
-                    << ", \"p_decoded_gs\": " << fmt(p_dec / n_traj)
-                    << ", \"p_code\": " << fmt(p_code / n_traj)
-                    << ", \"n_traj\": " << n_traj << "}"
+                    << ", \"p_decoded_gs_clean\": " << fmt(p_dec_clean)
+                    << ", \"p_code_clean\": " << fmt(p_code_clean)
+                    << ", \"p_decoded_gs_dis\": " << fmt(p_dec_dis)
+                    << ", \"p_code_dis\": " << fmt(p_code_dis)
+                    << ", \"mean_final_norm2_clean\": " << fmt(rc.mean_final_norm2)
+                    << ", \"mean_final_norm2_dis\": " << fmt(n2_dis)
+                    << ", \"mean_jumps_clean\": " << fmt(rc.mean_jumps)
+                    << ", \"mean_jumps_dis\": " << fmt(jmp_dis)
+                    << ", \"max_dp_tot\": " << fmt(max_dp)
+                    << ", \"max_rk4_param\": " << fmt(max_rk4)
+                    << ", \"n_traj_clean\": 400, \"n_traj_dis\": " << (n_dis * 100) << "}"
                     << (ei + 1 < Eps.size() ? "," : "") << "\n";
             }
+            out << "  ],\n";
         }
-        out << "  ],\n";
 
         out << "  \"diagnostics\": {\n"
             << "    \"max_jacobi_res\": " << fmt(global_max_jacobi_res) << ",\n"

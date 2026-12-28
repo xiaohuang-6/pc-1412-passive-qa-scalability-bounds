@@ -10,13 +10,13 @@ Whereas Issue #1915 proves an existential local-noise threshold using growing-we
 
 | File | Description |
 |---|---|
-| `proof.md` | Analytical proofs of Theorems 1–5 (Slepian correlation inequality, corrected AMH19 Eq. (8), $1/f^\alpha$ flux-noise scaling, passive penalty optimal $E_p^*$ and thermal/analog no-go thresholds, `[[4,1]]` PAL-QAC & corrected VAL16 Eq. (5), KMS Gibbs threshold, $T_1/T_2$ ceiling, feasibility-window collapse). |
+| `proof.md` | Analytical proofs of Theorems 1–5 (Slepian correlation inequality, corrected AMH19 Eq. (8) under independence, $1/f^\alpha$ flux-noise integrated variance, passive penalty optimal $E_p^*$ and sufficient surrogate conditions under $\alpha_L = J_{\max}/E_p$ plus exact 4-spin chain counterexample, `[[4,1]]` PAL-QAC & corrected VAL16 Eq. (5), KMS Gibbs threshold, $T_1/T_2$ ceiling, and assumed time-scale crossings $t_{\mathrm{ad}} = t_{\mathrm{err}}$). |
 | `sources.md` | Primary-source audit split strictly into `7` `checked_by_calculation` checks (3 discrepancies/caveats flagged dynamically, zero hardcoded booleans) and `7` `manual_reading_only` citations. |
 | `log.md` | Chronological research, correction, and verification log. |
-| `cpp/qa_noise_solver.cpp` | Zero-dependency ISO C++17 solver (`g++ -O3 -std=c++17 -Wall -Wextra -Werror`) implementing Jacobi ED, secular Davies AME, $T_1/T_2$ Lindblad, QJMC (`xoshiro256**`), and exact $2^N$ Ising enumeration across 1D TFIM, $p$-spin ($p=2,3,4$), glued-trees (`CFG02`, $n=2,3,4$), `[[3,1,3]]`, `[[4,1]]` PAL-QAC, `[[5,1,3]]`, Marvian–Lidar 2-local splitting, and 2-logical-qubit `[[4,1]]` PAL-QAC ($d=256$). |
+| `cpp/qa_noise_solver.cpp` | Zero-dependency ISO C++17 solver (`g++ -O3 -std=c++17 -Wall -Wextra -Werror`) implementing Jacobi ED, secular Davies AME, $T_1/T_2$ Lindblad, QJMC (`xoshiro256**`), and exact $2^N$ Ising enumeration across 1D TFIM, $p$-spin ($p=2,3,4$), glued-trees (`CFG02`, $n=2,3,4$), `[[3,1,3]]`, `[[4,1]]` PAL-QAC, `[[5,1,3]]`, Marvian–Lidar 2-local splitting, and a DM-validated state-dependent non-Hermitian Glauber-thermal 2-logical-qubit `[[4,1]]` PAL-QAC ($d=256$) vs unencoded 2-qubit ($d=4$) benchmark. |
 | `compute_certs.py` | Generates `data/certificates.json` via `sympy 1.14.0`, `python-flint 0.9.0` (80-dps Arb), and `mpmath 1.4.1` (80-dps intervals). |
 | `verify.py`, `verify.sh` | Independent verification suite (refuses `-O`/`-OO`), live C++17 recompilation & byte-exact replay, manifest SHA-256 verification, prints `SUMMARY_JSON`. |
-| `tamper_test.py` | `22` adversarial tamper tests (Theorems 1–4, audit schema, C++ invariants, manifest SHA-256/missing/extra file) asserting exact expected rejection errors. |
+| `tamper_test.py` | `25` adversarial tamper tests (Theorems 1–4, 4-spin counterexample, QJMC norm control, audit schema, C++ invariants, manifest SHA-256/missing/extra file) asserting exact expected rejection errors. |
 | `data/certificates.json` | Certified SymPy, Arb, `mpmath.iv`, and primary-source audit outputs. |
 | `data/cpp_results.json` | Deterministic output of `cpp/qa_noise_solver.cpp`. |
 | `check_output.txt`, `summary.json` | Canonical outputs of `PYTHONDONTWRITEBYTECODE=1 bash verify.sh`. |

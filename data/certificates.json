@@ -162,6 +162,7 @@
         "z2_printed_eq8": 18.434543687563565
       }
     ],
+    "flux_noise_alpha1_exp_gap_residual": 0.0,
     "flux_noise_alpha1_sympy": "-2*A**2*log(w_IR) + 2*A**2*log(w_UV)",
     "flux_noise_alpha2_sympy": "2*A**2*(-w_IR + w_UV)/(w_IR*w_UV)",
     "flux_noise_table": [
@@ -240,6 +241,10 @@
     "penalty_nogo_cases": [
       {
         "Delta_L": 1.0,
+        "E_hi_an_ub": 12.919136981535068,
+        "E_hi_th_ub": 3.651278582698699,
+        "E_lo_th_ub": 1.0367562050127535,
+        "E_lo_ub_le_Jmax": true,
         "Ep_analog_star": 3.968502629920499,
         "Ep_min_arb80": "[0.94688861969947620756 +/- 9.10e-22]",
         "Ep_min_exact": 0.9468886196994762,
@@ -248,17 +253,28 @@
         "J_max": 4.0,
         "M_S": 100,
         "T": 0.25,
-        "analog_feasible": true,
+        "d_eff": 10,
         "eps": 0.05,
-        "lambda_analog_nogo": 0.006440006125634234,
-        "lambda_thermal_nogo": 0.2839433315018313,
+        "exact_factorized_E_hi_an": 16.13436616750115,
+        "exact_factorized_E_hi_th": 3.6724969779900265,
+        "exact_factorized_E_lo": 1.0351613565289437,
+        "exact_factorized_an_ratio": 0.06415878664102903,
+        "exact_factorized_th_ratio": 0.2818685386898513,
+        "g_1": 2,
+        "lambda_analog_surrogate": 0.006440006125634234,
+        "lambda_thermal_surrogate": 0.2839433315018313,
         "p_log_at_th_star": 2.4408934652084004e-05,
         "p_synd_at_th_star": 0.0012204467326042002,
         "sigma_J": 0.02,
-        "thermal_feasible": true
+        "surrogate_analog_sufficient": true,
+        "surrogate_thermal_sufficient": true
       },
       {
         "Delta_L": 1.0,
+        "E_hi_an_ub": 12.919136981535068,
+        "E_hi_th_ub": 1.8256392913493495,
+        "E_lo_th_ub": 2.649158683274018,
+        "E_lo_ub_le_Jmax": true,
         "Ep_analog_star": 5.0,
         "Ep_min_arb80": "[2.4694812203168706876 +/- 3.14e-20]",
         "Ep_min_exact": 2.4694812203168706,
@@ -267,17 +283,28 @@
         "J_max": 4.0,
         "M_S": 1000,
         "T": 0.5,
-        "analog_feasible": true,
+        "d_eff": 10,
         "eps": 0.05,
-        "lambda_analog_nogo": 0.04204834821042327,
-        "lambda_thermal_nogo": 1.4510854886980422,
+        "exact_factorized_E_hi_an": 16.13436616750115,
+        "exact_factorized_E_hi_th": 1.8362484889950133,
+        "exact_factorized_E_lo": 2.6459974695014035,
+        "exact_factorized_an_ratio": 0.16399760870874103,
+        "exact_factorized_th_ratio": 1.440980066346886,
+        "g_1": 2,
+        "lambda_analog_surrogate": 0.04204834821042327,
+        "lambda_thermal_surrogate": 1.4510854886980422,
         "p_log_at_th_star": 0.006986978553292404,
         "p_synd_at_th_star": 3.493489276646202,
         "sigma_J": 0.02,
-        "thermal_feasible": false
+        "surrogate_analog_sufficient": true,
+        "surrogate_thermal_sufficient": false
       },
       {
         "Delta_L": 1.0,
+        "E_hi_an_ub": 3.6540837466885407,
+        "E_hi_th_ub": 1.1410245570933435,
+        "E_lo_th_ub": 5.159687930436047,
+        "E_lo_ub_le_Jmax": false,
         "Ep_analog_star": 2.5198420997897464,
         "Ep_min_arb80": "[4.8722132225410126667 +/- 2.31e-20]",
         "Ep_min_exact": 4.872213222541013,
@@ -286,18 +313,42 @@
         "J_max": 4.0,
         "M_S": 10000,
         "T": 0.8,
-        "analog_feasible": false,
+        "d_eff": 20,
         "eps": 0.05,
-        "lambda_analog_nogo": 1.993838039631148,
-        "lambda_thermal_nogo": 4.521977987555224,
+        "exact_factorized_E_hi_an": 4.563487890874748,
+        "exact_factorized_E_hi_th": 1.1476553056218832,
+        "exact_factorized_E_lo": 5.1546345456158775,
+        "exact_factorized_an_ratio": 1.1295383419167604,
+        "exact_factorized_th_ratio": 4.4914483646487575,
+        "g_1": 2,
+        "lambda_analog_surrogate": 1.993838039631148,
+        "lambda_thermal_surrogate": 4.521977987555224,
         "p_log_at_th_star": 0.05828638622248491,
         "p_synd_at_th_star": 291.43193111242454,
         "sigma_J": 0.05,
-        "thermal_feasible": false
+        "surrogate_analog_sufficient": false,
+        "surrogate_thermal_sufficient": false
       }
     ],
     "qac_41_gap_1flip": "2*E_p + 2*ah",
     "qac_41_gap_anc": "6*E_p",
+    "surrogate_counterexample_4spin": {
+      "Delta_L": 1.0,
+      "E_p": 2.4,
+      "J_max": 8.8,
+      "M_S": 3,
+      "T": 1.0,
+      "both_exact_meet_half_eps": true,
+      "budget_half_eps": 0.025,
+      "eps": 0.05,
+      "g_1": 1,
+      "h_field": 1.8333333333333333,
+      "lambda_thermal_surrogate": 1.0034363594709552,
+      "p_log_any_exact": 0.024924426647114035,
+      "p_log_cond_exact": 0.024924426647114035,
+      "p_log_in_code_exact": 0.02431905283581304,
+      "p_synd_exact": 0.02428837460825167
+    },
     "val16_eq11_identity_diff": 0,
     "val16_eq5_audit": {
       "A": 0,
@@ -384,32 +435,48 @@
     "kms_detailed_balance_err": 0.0,
     "window_collapse_table": [
       {
+        "C_ad": 1.0,
         "N_star_exp_c025": 5.721780355964421,
         "N_star_pspin2_nu13": 15.848931924611133,
         "N_star_tfim_nu1": 4.641588833612778,
         "T2_approx": 100.0,
-        "gamma": 0.01
+        "a": 1.0,
+        "c0": 1.0,
+        "gamma": 0.01,
+        "interpretation": "crossing_of_assumed_time_scales"
       },
       {
+        "C_ad": 1.0,
         "N_star_exp_c025": 13.25233345106947,
         "N_star_pspin2_nu13": 251.18864315095797,
         "N_star_tfim_nu1": 21.544346900318832,
         "T2_approx": 10000.0,
-        "gamma": 0.0001
+        "a": 1.0,
+        "c0": 1.0,
+        "gamma": 0.0001,
+        "interpretation": "crossing_of_assumed_time_scales"
       },
       {
+        "C_ad": 1.0,
         "N_star_exp_c025": 21.495348033549444,
         "N_star_pspin2_nu13": 3981.0717055349714,
         "N_star_tfim_nu1": 99.99999999999997,
         "T2_approx": 1000000.0,
-        "gamma": 1e-06
+        "a": 1.0,
+        "c0": 1.0,
+        "gamma": 1e-06,
+        "interpretation": "crossing_of_assumed_time_scales"
       },
       {
+        "C_ad": 1.0,
         "N_star_exp_c025": 34.37204452426383,
         "N_star_pspin2_nu13": 251188.64315095788,
         "N_star_tfim_nu1": 999.9999999999995,
         "T2_approx": 999999999.9999999,
-        "gamma": 1e-09
+        "a": 1.0,
+        "c0": 1.0,
+        "gamma": 1e-09,
+        "interpretation": "crossing_of_assumed_time_scales"
       }
     ]
   }

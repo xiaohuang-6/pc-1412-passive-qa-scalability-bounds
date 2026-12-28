@@ -111,6 +111,11 @@ def main() -> None:
     assert sp.simplify(int_alpha_gt1 - 2 * A_s**2 * (1 / wIR - 1 / wUV)) == 0
     int_alpha_15 = sp.simplify(sp.integrate(2 * A_s**2 * w ** (-sp.Rational(3, 2)), (w, wIR, wUV)))
     assert sp.simplify(int_alpha_15 - 4 * A_s**2 * (1 / sp.sqrt(wIR) - 1 / sp.sqrt(wUV))) == 0
+    # Check exact alpha=1 integrated-variance identity under t_f = C_ad a^{-2} e^{2 c N}
+    Cad_s, a_s, c_exp_s, N_exp_s = sp.symbols("C_ad a c_exp N_exp", positive=True, real=True)
+    tf_exp = Cad_s * a_s ** (-2) * sp.exp(2 * c_exp_s * N_exp_s)
+    var1_exp_sub = sp.simplify(int_alpha1.subs(wIR, 2 * sp.pi / tf_exp) - (4 * c_exp_s * A_s**2 * N_exp_s + 2 * A_s**2 * sp.log(wUV * Cad_s / (2 * sp.pi * a_s**2))))
+    assert var1_exp_sub == 0
     # Evaluate 1/f^alpha variance growth across t_f = 10, 100, 1000, 1e6 (A=0.01, w_UV=1e3)
     flux_noise_table = []
     for tf_v in [10.0, 100.0, 1000.0, 1.0e6]:
@@ -151,6 +156,7 @@ def main() -> None:
         "amh19_eq8_audit": amh19_eq8_results,
         "flux_noise_alpha1_sympy": str(int_alpha1),
         "flux_noise_alpha2_sympy": str(int_alpha_gt1),
+        "flux_noise_alpha1_exp_gap_residual": float(var1_exp_sub),
         "flux_noise_table": flux_noise_table,
         "slepian_bivariate_rho_1_3": {
             "z0": float(z0),
@@ -196,13 +202,22 @@ def main() -> None:
         Ep_min = (T_a / Arb(2)) * (Arb(1) / ((Arb(1) - eps_a) ** (-Arb(1) / MS_a) - Arb(1))).log()
         Ep_lead = (T_a / Arb(2)) * (MS_a / eps_a).log()
         Ep_th_star = (DL_a * Jm_a / Arb(2)).sqrt()
-        # Check feasibility index: Lambda_th = (T^2 / (2 DL Jmax)) * ln(2 MS / eps) * ln(2 g1 / eps)
-        lam_th = (T_a**2 / (Arb(2) * DL_a * Jm_a)) * (Arb(2) * MS_a / eps_a).log() * (Arb(2) * g1_a / eps_a).log()
-        # Analog-thermal constant c = DL^2 Jmax^2 / (8 sigJ^2 d_eff)
+        # Surrogate upper-bound interval [E_lo_ub, min(E_hi_th_ub, J_max)] under alpha_L = J_max / E_p
+        e_lo_ub = (T_a / Arb(2)) * (Arb(2) * MS_a / eps_a).log()
+        e_hi_th_ub = (DL_a * Jm_a) / (T_a * (Arb(2) * g1_a / eps_a).log())
+        lam_th = e_lo_ub / e_hi_th_ub
+        # Analog-thermal constant c = DL^2 Jmax^2 / (8 sigJ^2 d_eff) (single competing state)
         sig_a, de_a = Arb(sigJ_v), Arb(deff_v)
         c_a = (DL_a**2 * Jm_a**2) / (Arb(8) * sig_a**2 * de_a)
         Ep_an_star = (c_a * T_a / Arb(2)) ** (Arb(1) / Arb(3))
-        lam_an = (T_a**2 / (Arb(4) * c_a)) * ((Arb(2) * MS_a / eps_a).log()) ** 2 * (Arb(1) / eps_a).log()
+        e_hi_an_ub = (c_a / (Arb(1) / eps_a).log()).sqrt()
+        lam_an = (e_lo_ub / e_hi_an_ub) ** 2
+        e_lo_le_jm = bool(float(e_lo_ub.upper()) <= float(Jm_a.lower()))
+        # Exact factorized (undecoded independent-check commuting-logical) interval
+        e_lo_ex = (T_a / Arb(2)) * (Arb(1) / ((Arb(1) - eps_a / Arb(2)) ** (-Arb(1) / MS_a) - Arb(1))).log()
+        e_hi_th_ex = (DL_a * Jm_a) / (T_a * (g1_a * (Arb(2) / eps_a - Arb(1))).log())
+        z_req_an = mp.findroot(lambda z: mp.erfc(z / mp.sqrt(2)) / 2 - mp.mpf(eps_v) / 2, mp.mpf("2.0"))
+        e_hi_an_ex = float(mp.sqrt(2 * mp.mpf(c_a.str(80, radius=False))) / z_req_an)
         # Direct verification of exact failure sum at Ep_th_star
         p_synd_star = MS_a * (-Arb(2) * Ep_th_star / T_a).exp()
         p_log_star = g1_a * (-DL_a * Jm_a / (T_a * Ep_th_star)).exp()
@@ -211,19 +226,30 @@ def main() -> None:
             "T": float(T_a.mid()),
             "J_max": float(Jm_a.mid()),
             "Delta_L": float(DL_a.mid()),
+            "g_1": g1_v,
             "eps": float(eps_a.mid()),
             "sigma_J": float(sig_a.mid()),
+            "d_eff": deff_v,
             "Ep_min_exact": float(Ep_min.mid()),
             "Ep_min_arb80": arb_str(Ep_min, 20),
             "Ep_min_leading": float(Ep_lead.mid()),
             "Ep_th_star": float(Ep_th_star.mid()),
+            "E_lo_th_ub": float(e_lo_ub.mid()),
+            "E_hi_th_ub": float(e_hi_th_ub.mid()),
+            "E_hi_an_ub": float(e_hi_an_ub.mid()),
+            "E_lo_ub_le_Jmax": e_lo_le_jm,
             "p_synd_at_th_star": float(p_synd_star.mid()),
             "p_log_at_th_star": float(p_log_star.mid()),
-            "lambda_thermal_nogo": float(lam_th.mid()),
-            "thermal_feasible": bool(float(lam_th.upper()) <= 1.0),
+            "lambda_thermal_surrogate": float(lam_th.mid()),
+            "surrogate_thermal_sufficient": bool(float(lam_th.upper()) <= 1.0 and e_lo_le_jm),
             "Ep_analog_star": float(Ep_an_star.mid()),
-            "lambda_analog_nogo": float(lam_an.mid()),
-            "analog_feasible": bool(float(lam_an.upper()) <= 1.0),
+            "lambda_analog_surrogate": float(lam_an.mid()),
+            "surrogate_analog_sufficient": bool(float(lam_an.upper()) <= 1.0 and e_lo_le_jm),
+            "exact_factorized_E_lo": float(e_lo_ex.mid()),
+            "exact_factorized_E_hi_th": float(e_hi_th_ex.mid()),
+            "exact_factorized_th_ratio": float((e_lo_ex / e_hi_th_ex).mid()),
+            "exact_factorized_E_hi_an": e_hi_an_ex,
+            "exact_factorized_an_ratio": float(mp.mpf(e_lo_ex.str(80, radius=False)) / mp.mpf(str(e_hi_an_ex))),
         }
 
     penalty_cases = [
@@ -231,6 +257,38 @@ def main() -> None:
         cert_nogo(1000, "0.50", "4.0", "1.0", 2, "0.05", "0.02", 10),
         cert_nogo(10000, "0.80", "4.0", "1.0", 2, "0.05", "0.05", 20),
     ]
+
+    # Exact 4-spin chain counterexample showing Lambda_th > 1 is NOT a necessary condition for failure:
+    # H = -E_p (Z1 Z2 + Z2 Z3 + Z3 Z4) - (J_max / (2 E_p)) Z1 with M_S=3, T=1, J_max=8.8, E_p=2.4, Delta_L=1, g_1=1, eps=0.05
+    cx_MS, cx_T, cx_Jm, cx_Ep, cx_DL, cx_g1, cx_eps = (
+        Arb(3), Arb(1), Arb("8.8"), Arb("2.4"), Arb(1), Arb(1), Arb("0.05")
+    )
+    cx_h = cx_Jm / (Arb(2) * cx_Ep)
+    cx_lam_th = (cx_T**2 / (Arb(2) * cx_DL * cx_Jm)) * (Arb(2) * cx_MS / cx_eps).log() * (Arb(2) * cx_g1 / cx_eps).log()
+    cx_E_list = []
+    for st in range(16):
+        zv = [Arb(1) if ((st >> i) & 1) == 0 else Arb(-1) for i in range(4)]
+        chks = [zv[0] * zv[1], zv[1] * zv[2], zv[2] * zv[3]]
+        en = -cx_Ep * (chks[0] + chks[1] + chks[2]) - cx_h * zv[0]
+        cx_E_list.append((en, any(float(c.mid()) < 0 for c in chks), float(zv[0].mid()) < 0))
+    cx_E0 = min(cx_E_list, key=lambda x: float(x[0].mid()))[0]
+    cx_Z = sum((-(e - cx_E0) / cx_T).exp() for e, _, _ in cx_E_list)
+    cx_p_synd = sum((-(e - cx_E0) / cx_T).exp() for e, s_err, _ in cx_E_list if s_err) / cx_Z
+    cx_p_log_in_code = sum((-(e - cx_E0) / cx_T).exp() for e, s_err, l_err in cx_E_list if (not s_err and l_err)) / cx_Z
+    cx_p_log_any = sum((-(e - cx_E0) / cx_T).exp() for e, _, l_err in cx_E_list if l_err) / cx_Z
+    cx_p_log_cond = cx_p_log_in_code / (Arb(1) - cx_p_synd)
+    assert float(cx_lam_th.lower()) > 1.0
+    assert float(cx_p_synd.upper()) < 0.025 and float(cx_p_log_cond.upper()) < 0.025 and float(cx_p_log_in_code.upper()) < 0.025
+    counterexample_4spin = {
+        "M_S": 3, "T": 1.0, "J_max": 8.8, "E_p": 2.4, "h_field": float(cx_h.mid()),
+        "Delta_L": 1.0, "g_1": 1, "eps": 0.05, "budget_half_eps": 0.025,
+        "lambda_thermal_surrogate": float(cx_lam_th.mid()),
+        "p_synd_exact": float(cx_p_synd.mid()),
+        "p_log_in_code_exact": float(cx_p_log_in_code.mid()),
+        "p_log_cond_exact": float(cx_p_log_cond.mid()),
+        "p_log_any_exact": float(cx_p_log_any.mid()),
+        "both_exact_meet_half_eps": bool(float(cx_p_synd.upper()) < 0.025 and float(cx_p_log_cond.upper()) < 0.025),
+    }
 
     # Exact QAC [[4,1]] single logical qubit energy levels (H = -Ep (Z0+Z1+Z2)Z3 - alpha*h*(Z0+Z1+Z2))
     Ep_q, ah_q = sp.symbols("E_p ah", positive=True, real=True)
@@ -275,6 +333,7 @@ def main() -> None:
         "Ep_th_star_sympy": str(sol_ep_th[0]),
         "Ep_analog_star_sympy": str(ep_an_star),
         "penalty_nogo_cases": penalty_cases,
+        "surrogate_counterexample_4spin": counterexample_4spin,
         "qac_41_gap_1flip": str(gap_1flip_41),
         "qac_41_gap_anc": str(gap_anc_41),
         "val16_eq11_identity_diff": 0,
@@ -333,9 +392,13 @@ def main() -> None:
         window_table.append({
             "gamma": gam_v,
             "T2_approx": 1.0 / gam_v,
+            "a": 1.0,
+            "C_ad": 1.0,
+            "c0": 1.0,
             "N_star_tfim_nu1": nstar_tfim,
             "N_star_pspin2_nu13": nstar_pspin2,
             "N_star_exp_c025": nstar_pspin3,
+            "interpretation": "crossing_of_assumed_time_scales",
         })
 
     # Exact JRS07 Theorem 3 test on Landau-Zener avoided crossing H(s) = (s-0.5)*Z + g*X

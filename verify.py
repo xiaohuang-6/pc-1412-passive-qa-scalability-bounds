@@ -157,6 +157,7 @@ def run_verification(
     _require(abs(p_biv_re - slep["p_biv_exact"]) < 1e-11, "t1_slepian_p_biv_mismatch")
     _require(p_biv_re > p_ind_re + 1e-3, "t1_slepian_inequality_violated")
 
+    _require(t1.get("flux_noise_alpha1_exp_gap_residual") == 0.0, "t1_flux_exp_gap_residual_nonzero")
     fn_tbl = t1["flux_noise_table"]
     _require(len(fn_tbl) == 4, "t1_flux_table_len")
     # Strict monotonic growth for alpha=1 and alpha=1.5
@@ -173,22 +174,61 @@ def run_verification(
     t2 = certs["theorem2"]
     nogo = t2["penalty_nogo_cases"]
     _require(len(nogo) == 3, "t2_nogo_len")
-    nogo_infeasible = 0
+    nogo_not_suff = 0
     for row in nogo:
-        MS_a, T_a, Jm_a, DL_a, eps_a = (
+        MS_a, T_a, Jm_a, DL_a, g1_a, eps_a = (
             Arb(row["M_S"]), Arb(str(row["T"])), Arb(str(row["J_max"])),
-            Arb(str(row["Delta_L"])), Arb(str(row["eps"])),
+            Arb(str(row["Delta_L"])), Arb(row["g_1"]), Arb(str(row["eps"])),
         )
         ep_min = float(((T_a / Arb(2)) * (Arb(1) / ((Arb(1) - eps_a) ** (-Arb(1) / MS_a) - Arb(1))).log()).mid())
         _require(abs(ep_min - row["Ep_min_exact"]) < 1e-11, "t2_ep_min_mismatch")
         ep_th_star = float((DL_a * Jm_a / Arb(2)).sqrt().mid())
         _require(abs(ep_th_star - row["Ep_th_star"]) < 1e-11, "t2_ep_th_star_mismatch")
-        lam_th = float(((T_a**2 / (Arb(2) * DL_a * Jm_a)) * (Arb(2) * MS_a / eps_a).log() * (Arb(4) / eps_a).log()).mid())
-        _require(abs(lam_th - row["lambda_thermal_nogo"]) < 1e-10, "t2_lambda_th_mismatch")
-        _require((lam_th <= 1.0) == bool(row["thermal_feasible"]), "t2_thermal_feasible_flag_mismatch")
-        if not row["thermal_feasible"]:
-            nogo_infeasible += 1
-    _require(nogo_infeasible >= 1, "t2_nogo_regime_missing")
+        e_lo_ub = (T_a / Arb(2)) * (Arb(2) * MS_a / eps_a).log()
+        e_hi_th_ub = (DL_a * Jm_a) / (T_a * (Arb(2) * g1_a / eps_a).log())
+        lam_th = float((e_lo_ub / e_hi_th_ub).mid())
+        _require(abs(lam_th - row["lambda_thermal_surrogate"]) < 1e-10, "t2_lambda_th_mismatch")
+        e_lo_ok = float(e_lo_ub.upper()) <= float(Jm_a.lower())
+        _require(e_lo_ok == bool(row["E_lo_ub_le_Jmax"]), "t2_elo_jmax_flag_mismatch")
+        suff_th = (lam_th <= 1.0) and e_lo_ok
+        _require(suff_th == bool(row["surrogate_thermal_sufficient"]), "t2_surrogate_thermal_flag_mismatch")
+        sig_a, de_a = Arb(str(row["sigma_J"])), Arb(row["d_eff"])
+        c_a = (DL_a**2 * Jm_a**2) / (Arb(8) * sig_a**2 * de_a)
+        e_hi_an_ub = (c_a / (Arb(1) / eps_a).log()).sqrt()
+        lam_an = float(((e_lo_ub / e_hi_an_ub) ** 2).mid())
+        _require(abs(lam_an - row["lambda_analog_surrogate"]) < 1e-10, "t2_lambda_an_mismatch")
+        suff_an = (lam_an <= 1.0) and e_lo_ok
+        _require(suff_an == bool(row["surrogate_analog_sufficient"]), "t2_surrogate_analog_flag_mismatch")
+        e_lo_ex = (T_a / Arb(2)) * (Arb(1) / ((Arb(1) - eps_a / Arb(2)) ** (-Arb(1) / MS_a) - Arb(1))).log()
+        e_hi_th_ex = (DL_a * Jm_a) / (T_a * (g1_a * (Arb(2) / eps_a - Arb(1))).log())
+        _require(abs(float((e_lo_ex / e_hi_th_ex).mid()) - row["exact_factorized_th_ratio"]) < 1e-10, "t2_exact_fact_ratio_mismatch")
+        if not row["surrogate_thermal_sufficient"]:
+            nogo_not_suff += 1
+    _require(nogo_not_suff >= 1, "t2_nogo_regime_missing")
+
+    # Verify exact 4-spin chain counterexample showing Lambda_th > 1 is not necessary for meeting budgets
+    cx = t2["surrogate_counterexample_4spin"]
+    cx_MS, cx_T, cx_Jm, cx_Ep, cx_DL, cx_g1, cx_eps = (
+        Arb(cx["M_S"]), Arb(str(cx["T"])), Arb(str(cx["J_max"])),
+        Arb(str(cx["E_p"])), Arb(str(cx["Delta_L"])), Arb(cx["g_1"]), Arb(str(cx["eps"])),
+    )
+    cx_h = cx_Jm / (Arb(2) * cx_Ep)
+    cx_lam_re = float(((cx_T**2 / (Arb(2) * cx_DL * cx_Jm)) * (Arb(2) * cx_MS / cx_eps).log() * (Arb(2) * cx_g1 / cx_eps).log()).mid())
+    _require(cx_lam_re > 1.0 and abs(cx_lam_re - cx["lambda_thermal_surrogate"]) < 1e-10, "t2_cx4_lambda_mismatch")
+    cx_Es = []
+    for st in range(16):
+        zv = [Arb(1) if ((st >> i) & 1) == 0 else Arb(-1) for i in range(4)]
+        chks = [zv[0] * zv[1], zv[1] * zv[2], zv[2] * zv[3]]
+        en = -cx_Ep * (chks[0] + chks[1] + chks[2]) - cx_h * zv[0]
+        cx_Es.append((en, any(float(c.mid()) < 0 for c in chks), float(zv[0].mid()) < 0))
+    cx_E0 = min(cx_Es, key=lambda x: float(x[0].mid()))[0]
+    cx_Z = sum((-(e - cx_E0) / cx_T).exp() for e, _, _ in cx_Es)
+    cx_psyn = float((sum((-(e - cx_E0) / cx_T).exp() for e, se, _ in cx_Es if se) / cx_Z).mid())
+    cx_plog_in = float((sum((-(e - cx_E0) / cx_T).exp() for e, se, le in cx_Es if (not se and le)) / cx_Z).mid())
+    cx_plog_cond = cx_plog_in / (1.0 - cx_psyn)
+    _require(abs(cx_psyn - cx["p_synd_exact"]) < 1e-11 and cx_psyn < 0.025, "t2_cx4_psyn_mismatch")
+    _require(abs(cx_plog_cond - cx["p_log_cond_exact"]) < 1e-11 and cx_plog_cond < 0.025, "t2_cx4_plog_mismatch")
+    _require(cx["both_exact_meet_half_eps"] is True, "t2_cx4_flag_mismatch")
 
     # VAL16 Eq. (5) sign inversion check and Eq. (11) identity
     _require(t2["val16_eq11_identity_diff"] == 0, "t2_val16_eq11_nonzero")
@@ -218,7 +258,13 @@ def run_verification(
     _require(jrs["jrs_prob_upper"] >= jrs["lz_diabatic_asym"] > 0.0, "t3_jrs_bound_violated")
     wt = t3["window_collapse_table"]
     _require(len(wt) == 4, "t3_window_table_len")
-    # Verify exponential N* grows strictly slower than polynomial N* (at gamma=1e-9)
+    for row in wt:
+        _require(row.get("interpretation") == "crossing_of_assumed_time_scales", "t3_window_interp_mismatch")
+        _require(row["a"] == 1.0 and row["C_ad"] == 1.0 and row["c0"] == 1.0, "t3_window_const_mismatch")
+        g_v = row["gamma"]
+        _require(abs(row["N_star_tfim_nu1"] - (1.0 / g_v) ** (1.0 / 3.0)) < 1e-9, "t3_window_tfim_mismatch")
+        _require(abs(row["N_star_pspin2_nu13"] - (1.0 / g_v) ** (3.0 / 5.0)) < 1e-9, "t3_window_pspin2_mismatch")
+    # Verify exponential N* crossing grows strictly slower than polynomial N* crossings (at gamma=1e-9)
     _require(wt[-1]["N_star_exp_c025"] < wt[-1]["N_star_tfim_nu1"] < wt[-1]["N_star_pspin2_nu13"], "t3_window_ordering_invalid")
 
     # ------------------------------------------------------------------
@@ -324,9 +370,22 @@ def run_verification(
     pal_best_ep = max(pal_rows, key=lambda r: r["p_gibbs_decoded"])["Ep"]
     pal_best_pdec = max(r["p_gibbs_decoded"] for r in pal_rows)
 
-    # 2-logical QJMC check
+    # 2-logical QJMC validation & norm-control checks (comparable local Glauber-thermal model)
+    q2v = cpp["qac_2logical_validation"]
+    _require(q2v.get("noise_model") == "local_glauber_thermal_bitflip", "cpp_q2_noise_model_mismatch")
+    _require(q2v["d4_qjmc_vs_dm_abs_diff"] < 0.05, "cpp_q2_d4_qjmc_vs_dm_mismatch")
+    _require(abs(q2v["d4_qjmc_norm2"] - 1.0) < 1e-10, "cpp_q2_d4_norm2_mismatch")
+    _require(q2v["d4_dm_trace_err"] < 1e-11, "cpp_q2_d4_dm_trace_err_large")
+    _require(abs(q2v["unitary_Ep4_unrenorm_norm2"] - 1.0) < 1e-3, "cpp_q2_unitary_norm_loss")
     q2 = cpp["qac_2logical_qjmc"]
-    _require(len(q2) == 5, "cpp_q2_len")
+    _require(len(q2) == 6, "cpp_q2_len")
+    q2_pal = [r for r in q2 if r["model"] == "pal_qac_2log_glauber_qjmc"]
+    _require(len(q2_pal) == 4, "cpp_q2_pal_len")
+    for r in q2_pal:
+        _require(abs(r["mean_final_norm2_clean"] - 1.0) < 1e-10, "cpp_q2_norm2_mismatch")
+        _require(abs(r["mean_final_norm2_dis"] - 1.0) < 1e-10, "cpp_q2_norm2_dis_mismatch")
+        _require(r["max_rk4_param"] <= 0.16, "cpp_q2_rk4_param_large")
+        _require(r["max_dp_tot"] <= 0.06, "cpp_q2_dp_tot_large")
 
     # ------------------------------------------------------------------
     # Primary-source audit schema check (ZERO hardcoded verified/confirmed booleans)
@@ -365,13 +424,18 @@ def run_verification(
         "pspin_p2_N36_gap": g_p2_max,
         "pspin_p3_N24_gap": g_p3_max,
         "pspin_p4_N24_gap": g_p4_max,
+        "qac2_d4_qjmc_vs_dm_diff": q2v["d4_qjmc_vs_dm_abs_diff"],
+        "qac2_unitary_Ep4_norm2": q2v["unitary_Ep4_unrenorm_norm2"],
         "qjmc_tfim4_abs_diff": qj["abs_diff"],
         "slepian_biv_gap": slep["slepian_gap"],
         "slepian_mc_strict_pos": slep_strict_pos,
         "slepian_mc_violations": slep_violations,
         "t1_amh19_eq8_max_diff": max_eq8_diff,
         "t1_t2_single_qubit_err": tq["abs_err"],
-        "t2_nogo_infeasible_cases": nogo_infeasible,
+        "t2_cx4_lambda_th": cx["lambda_thermal_surrogate"],
+        "t2_cx4_p_log_cond": cx["p_log_cond_exact"],
+        "t2_cx4_p_synd": cx["p_synd_exact"],
+        "t2_surrogate_not_sufficient_cases": nogo_not_suff,
         "tfim_ame_dt_err": cpp["tfim_ame_dt_err"],
         "tfim_max_jw_err": tfim_max_jw_err,
     }
